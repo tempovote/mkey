@@ -50,6 +50,7 @@ struct MenuBarLabel: View {
 
     var body: some View {
         Image(nsImage: StatusIcon.image(vietnamese: state.isVietnamese, gray: state.grayIcon))
+            .opacity(state.secureInputActive ? 0.45 : 1.0)
             .onReceive(NotificationCenter.default.publisher(for: .mkOpenSettingsWindow)) { _ in
                 openWindow(id: "settings")
                 NSApp.activate(ignoringOtherApps: true)
@@ -64,6 +65,7 @@ struct MenuBarLabel: View {
 struct MenuContent: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject private var clipboard = ClipboardManager.shared
+    @ObservedObject private var updater = UpdateChecker.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -77,6 +79,19 @@ struct MenuContent: View {
             }
             .keyboardShortcut("q")
         } else {
+            if state.secureInputActive {
+                Label("Đang bị chặn bởi Secure Input", systemImage: "lock.fill")
+                Text("Ô mật khẩu hoặc ứng dụng bảo mật đang khóa bàn phím")
+                Divider()
+            }
+
+            if case .available(let info) = updater.status {
+                Button("Cập nhật XKey \(info.version)…") {
+                    open(.system)
+                }
+                Divider()
+            }
+
             Toggle("Tiếng Việt", isOn: $state.isVietnamese)
                 .dynamicShortcut(state.switchKeyStatus)
 
@@ -114,6 +129,10 @@ struct MenuContent: View {
             Divider()
 
             Button("Bảng điều khiển…") { open(.typing) }
+            Button("Kiểm tra cập nhật…") {
+                open(.system)
+                Task { await UpdateChecker.shared.check(manual: true) }
+            }
             Button("Giới thiệu XKey") { open(.about) }
 
             Divider()
@@ -140,6 +159,9 @@ struct MenuContent: View {
 @MainActor
 final class MkeyAppDelegate: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
+    private var watchdogTimer: Timer?
+    private var recoveryWorkItems: [DispatchWorkItem] = []
+    private var isSleeping = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         AppState.registerDefaultSettings()
@@ -156,8 +178,8 @@ final class MkeyAppDelegate: NSObject, NSApplicationDelegate {
         // clipboard history runs independently from the engine
         ClipboardManager.shared.startIfEnabled()
 
-        // check GitHub for a newer release (once/day, if enabled)
-        UpdateChecker.shared.autoCheckIfDue()
+        // check GitHub for a newer release (at launch and periodically every 24h, if enabled)
+        UpdateChecker.shared.startPeriodicChecks()
 
         // banner "Mở Cài đặt hệ thống" button asks us to (re-)register for AX
         NotificationCenter.default.addObserver(forName: .mkRequestAccessibility,
@@ -195,6 +217,67 @@ final class MkeyAppDelegate: NSObject, NSApplicationDelegate {
             // tap creation failed although AX is granted (e.g. permission revoked mid-flight)
             AppState.shared.accessibilityGranted = false
             askForAccessibility()
+            return
+        }
+        startWatchdog()
+    }
+
+    private func startWatchdog() {
+        watchdogTimer?.invalidate()
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.checkEngineHealth()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        watchdogTimer = timer
+    }
+
+    private func checkEngineHealth() {
+        let secure = MKBridge.isSecureEventInputEnabled()
+        if AppState.shared.secureInputActive != secure {
+            AppState.shared.secureInputActive = secure
+        }
+
+        guard !isSleeping else { return }
+
+        if AXIsProcessTrusted() {
+            if !AppState.shared.accessibilityGranted {
+                AppState.shared.accessibilityGranted = true
+            }
+            _ = MKBridge.ensureEventTapHealthy()
+        } else if AppState.shared.accessibilityGranted {
+            _ = MKBridge.stopEventTap()
+            AppState.shared.accessibilityGranted = false
+            askForAccessibility()
+        }
+    }
+
+    private func cancelPendingRecovery() {
+        recoveryWorkItems.forEach { $0.cancel() }
+        recoveryWorkItems.removeAll()
+    }
+
+    private func scheduleTapRecovery() {
+        cancelPendingRecovery()
+        guard AXIsProcessTrusted() else { return }
+        if MKBridge.ensureEventTapHealthy() {
+            MKBridge.activeAppChanged()
+            return
+        }
+        // WindowServer may still be waking or unlocking; retry briefly.
+        for delay in [0.5, 1.5, 3.0] {
+            let item = DispatchWorkItem { [weak self] in
+                Task { @MainActor in
+                    guard let self, !self.isSleeping, AXIsProcessTrusted() else { return }
+                    if MKBridge.ensureEventTapHealthy() {
+                        MKBridge.activeAppChanged()
+                        self.cancelPendingRecovery()
+                    }
+                }
+            }
+            recoveryWorkItems.append(item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
         }
     }
 
@@ -220,9 +303,18 @@ final class MkeyAppDelegate: NSObject, NSApplicationDelegate {
     private func registerWorkspaceNotifications() {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(receiveWake), name: NSWorkspace.didWakeNotification, object: nil)
+        center.addObserver(self, selector: #selector(receiveWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        center.addObserver(self, selector: #selector(receiveWake), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(receiveSleep), name: NSWorkspace.willSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(activeAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(receiveWake),
+            name: Notification.Name("com.apple.screenIsUnlocked"),
+            object: nil
+        )
     }
 
     private func observeQuickConvert() {
@@ -243,30 +335,54 @@ final class MkeyAppDelegate: NSObject, NSApplicationDelegate {
 
     private func observeUpdateAvailable() {
         NotificationCenter.default.addObserver(forName: .mkUpdateAvailable,
-                                               object: nil, queue: .main) { note in
+                                               object: nil, queue: .main) { [weak self] note in
             guard let info = note.object as? ReleaseInfo else { return }
             Task { @MainActor in
                 let alert = NSAlert()
                 alert.messageText = "Đã có XKey \(info.version)"
                 let notes = info.notes.trimmingCharacters(in: .whitespacesAndNewlines)
                 alert.informativeText = notes.isEmpty
-                    ? "Một phiên bản mới đã sẵn sàng để tải về."
+                    ? "Một phiên bản mới đã sẵn sàng để tải về và cài đặt."
                     : String(notes.prefix(400))
-                alert.addButton(withTitle: "Xem bản mới")
-                alert.addButton(withTitle: "Để sau")
+
+                if info.downloadURL != nil {
+                    alert.addButton(withTitle: "Cập nhật ngay")
+                    alert.addButton(withTitle: "Để sau")
+                    alert.addButton(withTitle: "Bỏ qua bản này")
+                } else {
+                    alert.addButton(withTitle: "Xem bản mới")
+                    alert.addButton(withTitle: "Để sau")
+                    alert.addButton(withTitle: "Bỏ qua bản này")
+                }
+
                 alert.window.level = .statusBar
-                if alert.runModal() == .alertFirstButtonReturn {
-                    UpdateChecker.shared.openReleasePage(info)
+                let response = alert.runModal()
+                switch response {
+                case .alertFirstButtonReturn:
+                    if info.downloadURL != nil {
+                        AppState.shared.selectedPage = .system
+                        self?.openSettingsWindow()
+                        UpdateChecker.shared.downloadAndInstall(info)
+                    } else {
+                        UpdateChecker.shared.openReleasePage(info)
+                    }
+                case .alertThirdButtonReturn:
+                    UpdateChecker.shared.skipVersion(info.version)
+                default:
+                    break
                 }
             }
         }
     }
 
     @objc private func receiveWake(_ note: Notification) {
-        _ = MKBridge.startEventTap()
+        isSleeping = false
+        scheduleTapRecovery()
     }
 
     @objc private func receiveSleep(_ note: Notification) {
+        isSleeping = true
+        cancelPendingRecovery()
         _ = MKBridge.stopEventTap()
     }
 
@@ -275,7 +391,11 @@ final class MkeyAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func activeAppChanged(_ note: Notification) {
-        if vUseSmartSwitchKey != 0 && MKBridge.isEventTapRunning() {
+        let secure = MKBridge.isSecureEventInputEnabled()
+        if AppState.shared.secureInputActive != secure {
+            AppState.shared.secureInputActive = secure
+        }
+        if MKBridge.isEventTapRunning() {
             MKBridge.activeAppChanged()
         }
     }

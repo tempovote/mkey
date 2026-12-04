@@ -73,6 +73,7 @@ final class ClipboardPicker {
     private var previousApp: NSRunningApplication?
     private var keyMonitor: Any?
     private var resizeObserver: Any?
+    private var becomeKeyObserver: Any?
     private var resignObserver: Any?
     private var moveObserver: Any?
     private var pasting = false
@@ -209,9 +210,38 @@ final class ClipboardPicker {
         panel.setFrame(NSRect(origin: origin, size: NSSize(width: actualWidth, height: actualHeight)), display: true)
 
         self.panel = panel
-        MKBridge.setEngineSuspended(true) // raw keys into the search field
+
+        becomeKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: panel,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                // Only suspend while the picker panel itself is key so keeping it
+                // open with autoHide == false never blocks typing in other apps.
+                MKBridge.setEngineSuspended(true)
+            }
+        }
+
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                MKBridge.setEngineSuspended(false)
+                guard let self else { return }
+                if self.model.autoHide {
+                    self.close()
+                }
+            }
+        }
+
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(panel.contentView)
+        if panel.isKeyWindow {
+            MKBridge.setEngineSuspended(true) // raw keys into the search field
+        }
 
         installKeyMonitor()
 
@@ -240,19 +270,6 @@ final class ClipboardPicker {
                 UserDefaults.standard.set(Double(origin.x), forKey: "clipboardPickerX")
                 UserDefaults.standard.set(Double(origin.y), forKey: "clipboardPickerY")
                 self?.manager?.updateCustomLayoutStatus()
-            }
-        }
-
-        resignObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didResignKeyNotification,
-            object: panel,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if self.model.autoHide {
-                    self.close()
-                }
             }
         }
     }
@@ -295,6 +312,7 @@ final class ClipboardPicker {
         MKBridge.setEngineSuspended(false)
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil }
         if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver); self.resizeObserver = nil }
+        if let becomeKeyObserver { NotificationCenter.default.removeObserver(becomeKeyObserver); self.becomeKeyObserver = nil }
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver); self.resignObserver = nil }
         if let moveObserver { NotificationCenter.default.removeObserver(moveObserver); self.moveObserver = nil }
         let wasOpen = panel != nil

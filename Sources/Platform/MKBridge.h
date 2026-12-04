@@ -35,6 +35,13 @@ extern NSNotificationName const MKQuickConvertDidRunNotification;
 + (BOOL)startEventTap;
 + (BOOL)stopEventTap;
 + (BOOL)isEventTapRunning;
+/// Verify the event tap is valid and enabled; re-enable or recreate it if macOS
+/// disabled or invalidated it (e.g. after timeout, sleep/wake, or lock screen).
++ (BOOL)ensureEventTapHealthy;
+/// Returns YES when another app or macOS has enabled Secure Event Input
+/// (password fields, Terminal Secure Keyboard Entry, etc.), which blocks all
+/// CGEventTap keyboard delivery at the OS level.
++ (BOOL)isSecureEventInputEnabled;
 
 #pragma mark - State changes driven by the UI
 

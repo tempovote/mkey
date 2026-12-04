@@ -7,6 +7,7 @@
 //
 
 #import "MKBridge.h"
+#import <Carbon/Carbon.h>
 #include "Engine.h"
 
 using namespace std;
@@ -61,9 +62,15 @@ static CFRunLoopSourceRef _runLoopSource = NULL;
 static BOOL               _tapRunning = NO;
 
 extern "C" void MKReEnableEventTap(void) {
-    if (_eventTap) {
+    if (_eventTap && CFMachPortIsValid(_eventTap)) {
         CGEventTapEnable(_eventTap, true);
+        if (CGEventTapIsEnabled(_eventTap)) {
+            return;
+        }
     }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [MKBridge ensureEventTapHealthy];
+    });
 }
 
 static NSUserDefaults* prefs(void) {
@@ -84,8 +91,13 @@ static void postStateChanged(void) {
 #pragma mark - Engine lifecycle
 
 + (BOOL)startEventTap {
-    if (_tapRunning)
-        return YES;
+    if (_tapRunning) {
+        if (_eventTap != NULL && CFMachPortIsValid(_eventTap)) {
+            CGEventTapEnable(_eventTap, true);
+            return YES;
+        }
+        [self stopEventTap];
+    }
 
     MKEngineInit();
 
@@ -131,7 +143,37 @@ static void postStateChanged(void) {
 }
 
 + (BOOL)isEventTapRunning {
-    return _tapRunning;
+    return _tapRunning && _eventTap != NULL && CFMachPortIsValid(_eventTap);
+}
+
++ (BOOL)ensureEventTapHealthy {
+    if (!AXIsProcessTrusted()) {
+        return NO;
+    }
+
+    if (_tapRunning && _eventTap != NULL) {
+        if (!CFMachPortIsValid(_eventTap)) {
+            NSLog(@"mkey: CGEventTap mach port invalidated, recreating event tap");
+            [self stopEventTap];
+            return [self startEventTap];
+        }
+        if (!CGEventTapIsEnabled(_eventTap)) {
+            NSLog(@"mkey: CGEventTap was disabled by macOS, re-enabling");
+            CGEventTapEnable(_eventTap, true);
+            if (!CGEventTapIsEnabled(_eventTap)) {
+                NSLog(@"mkey: CGEventTap re-enable failed, recreating event tap");
+                [self stopEventTap];
+                return [self startEventTap];
+            }
+        }
+        return YES;
+    }
+
+    return [self startEventTap];
+}
+
++ (BOOL)isSecureEventInputEnabled {
+    return IsSecureEventInputEnabled() ? YES : NO;
 }
 
 #pragma mark - State changes driven by the UI
