@@ -104,14 +104,21 @@ extern "C" {
     void MKUpdateInputSourceCache() {
         TISInputSourceRef isource = TISCopyCurrentKeyboardInputSource();
         if (isource != NULL) {
+            bool isEnglish = false;
             CFArrayRef languages = (CFArrayRef)TISGetInputSourceProperty(isource, kTISPropertyInputSourceLanguages);
             if (languages != NULL && CFArrayGetCount(languages) > 0) {
                 CFStringRef langRef = (CFStringRef)CFArrayGetValueAtIndex(languages, 0);
                 if (langRef != NULL) {
                     NSString *currentLanguage = (__bridge NSString *)langRef;
-                    _cachedIsEnglishLayout = [currentLanguage isLike:@"en"];
+                    isEnglish = [currentLanguage isEqualToString:@"en"] ||
+                                [currentLanguage hasPrefix:@"en-"] ||
+                                [currentLanguage hasPrefix:@"en_"];
                 }
+            } else {
+                CFBooleanRef asciiCapable = (CFBooleanRef)TISGetInputSourceProperty(isource, kTISPropertyInputSourceIsASCIICapable);
+                isEnglish = (asciiCapable == NULL) || CFBooleanGetValue(asciiCapable);
             }
+            _cachedIsEnglishLayout = isEnglish;
             CFRelease(isource);
         }
         for (int i = 0; i < 128; i++) {
@@ -120,7 +127,13 @@ extern "C" {
     }
 
     void MKInputSourceChangedCallback(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
-        MKUpdateInputSourceCache();
+        if ([NSThread isMainThread]) {
+            MKUpdateInputSourceCache();
+        } else {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                MKUpdateInputSourceCache();
+            });
+        }
     }
 
     void AXReloadIncludedApps() {
@@ -156,11 +169,17 @@ extern "C" {
             return;
         AXInvalidateFocusCache();
         _axCacheTime = now;
-        if (_axSystemWide == NULL)
+        if (_axSystemWide == NULL) {
             _axSystemWide = AXUIElementCreateSystemWide();
+            if (_axSystemWide != NULL) {
+                // Keep AX IPC short so a busy/hung target app cannot stall the CGEventTap callback.
+                AXUIElementSetMessagingTimeout(_axSystemWide, 0.05f);
+            }
+        }
         AXUIElementRef focused = NULL;
         if (AXUIElementCopyAttributeValue(_axSystemWide, kAXFocusedUIElementAttribute, (CFTypeRef*)&focused) != kAXErrorSuccess || focused == NULL)
             return;
+        AXUIElementSetMessagingTimeout(focused, 0.05f);
         _axCachedFocused = focused;
         pid_t pid = 0;
         if (AXUIElementGetPid(focused, &pid) == kAXErrorSuccess) {
@@ -199,9 +218,11 @@ extern "C" {
     bool AXSlowPathActive() {
         if (vCodeTable != 0)
             return false;
-        AXRefreshFocusCache();
         if (!vUseAXReplacement)
             return false;
+        if (!vFixSpotlight && _axIncludedApps.count == 0)
+            return false;
+        AXRefreshFocusCache();
         if (_axCachedIsIncluded)
             return _axCachedFocused != NULL;
         if (!vFixSpotlight)
@@ -457,11 +478,14 @@ extern "C" {
             convertToolHotKey = EMPTY_HOTKEY;
         }
 
+        AXInvalidateFocusCache();
         MKUpdateInputSourceCache();
 
         if (!_inputSourceObserverInstalled) {
+            // kTISNotifySelectedKeyboardInputSourceChanged is posted on the
+            // CF Distributed Notification Center (not Darwin Notify Center).
             CFNotificationCenterAddObserver(
-                CFNotificationCenterGetDarwinNotifyCenter(),
+                CFNotificationCenterGetDistributedCenter(),
                 NULL,
                 MKInputSourceChangedCallback,
                 kTISNotifySelectedKeyboardInputSourceChanged,
@@ -537,8 +561,11 @@ extern "C" {
         AXReloadIncludedApps();
         MKUpdateInputSourceCache();
         queryFrontMostApp();
+        if (!vUseSmartSwitchKey && !vRememberCode) {
+            return;
+        }
         _languageTemp = getAppInputMethodStatus(string(_frontMostApp.UTF8String), vLanguage | (vCodeTable << 1));
-        if ((_languageTemp & 0x01) != vLanguage) { //for input method
+        if (vUseSmartSwitchKey && (_languageTemp & 0x01) != vLanguage) { //for input method
             if (_languageTemp != -1) {
                 vLanguage = _languageTemp & 0x01;
                 [MKBridge engineDidChangeLanguage:vLanguage];

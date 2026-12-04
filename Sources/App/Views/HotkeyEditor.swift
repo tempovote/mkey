@@ -166,6 +166,7 @@ private struct HotkeyRecorderRepresentable: NSViewRepresentable {
         var parent: HotkeyRecorderRepresentable
         var isRecording = false
         private var monitor: Any?
+        private var resignActiveObserver: Any?
         private var maxModifiers: Int32 = 0
         private var keyPressed = false
 
@@ -244,6 +245,18 @@ private struct HotkeyRecorderRepresentable: NSViewRepresentable {
                 Task { @MainActor in
                     MKBridge.setEngineSuspended(true)
                     ClipboardManager.shared.suspendHotKey()
+                }
+
+                // Cancel recording if the user switches to another app so
+                // _mkEngineSuspended can never remain stuck on.
+                resignActiveObserver = NotificationCenter.default.addObserver(
+                    forName: NSApplication.didResignActiveNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.parent.isRecording = false
+                    }
                 }
 
                 monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown]) { [weak self] event in
@@ -334,6 +347,10 @@ private struct HotkeyRecorderRepresentable: NSViewRepresentable {
             } else if !isRecording, let monitor {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil
+                if let resignActiveObserver {
+                    NotificationCenter.default.removeObserver(resignActiveObserver)
+                    self.resignActiveObserver = nil
+                }
                 Task { @MainActor in
                     MKBridge.setEngineSuspended(false)
                     ClipboardManager.shared.resumeHotKey()
@@ -342,6 +359,9 @@ private struct HotkeyRecorderRepresentable: NSViewRepresentable {
         }
 
         deinit {
+            if let resignActiveObserver {
+                NotificationCenter.default.removeObserver(resignActiveObserver)
+            }
             if let monitor {
                 NSEvent.removeMonitor(monitor)
                 Task { @MainActor in
