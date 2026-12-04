@@ -2,7 +2,7 @@
 //  UpdateChecker.swift
 //  mkey
 //
-//  Checks GitHub Releases (tempovote/mkey) for a newer version, downloads the
+//  Checks GitHub Releases (tempovote/xkey) for a newer version, downloads the
 //  .zip or .dmg asset with progress tracking, verifies SHA-256 when provided,
 //  validates the app bundle, and atomically replaces & relaunches XKey.app.
 //
@@ -44,7 +44,7 @@ final class UpdateChecker: ObservableObject {
     private let lastCheckKey = "lastUpdateCheck"
     private let skippedVersionKey = "skippedUpdateVersion"
 
-    private let repoSlug = "tempovote/mkey"
+    private let repoSlug = "tempovote/xkey"
     private var releaseAPI: URL {
         URL(string: "https://api.github.com/repos/\(repoSlug)/releases/latest")!
     }

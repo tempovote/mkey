@@ -20,14 +20,14 @@
 - **Gõ tắt (Macro) & đồng bộ iCloud Drive**:
   - Quản lý bảng gõ tắt, nhập/xuất tệp và đồng bộ tuỳ chọn (opt-in) qua iCloud Drive.
 - **Tự động kiểm tra & cập nhật trong ứng dụng**:
-  - Kiểm tra định kỳ qua [GitHub Releases](https://github.com/tempovote/mkey/releases), tự tải gói `.zip`/`.dmg` kèm thanh tiến trình, xác minh **SHA-256**, tự thay thế `XKey.app` an toàn (có rollback) và tự khởi động lại.
+  - Kiểm tra định kỳ qua [GitHub Releases](https://github.com/tempovote/xkey/releases), tự tải gói `.zip`/`.dmg` kèm thanh tiến trình, xác minh **SHA-256**, tự thay thế `XKey.app` an toàn (có rollback) và tự khởi động lại.
 - **Giao diện SwiftUI hiện đại & gọn nhẹ**:
   - Bảng điều khiển dạng System Settings, `MenuBarExtra` với icon `V`/`E` hỗ trợ chế độ đơn sắc & Dark Mode, cửa sổ chào mừng hướng dẫn cấp quyền Trợ năng và `SMAppService` cho *Khởi động cùng macOS*.
 
 ## Cài đặt
 
 ### Tải bản phát hành sẵn (khuyến nghị)
-1. Tải `XKey-<version>.dmg` hoặc `XKey-<version>.zip` tại trang [Releases](https://github.com/tempovote/mkey/releases/latest).
+1. Tải `XKey-<version>.dmg` hoặc `XKey-<version>.zip` tại trang [Releases](https://github.com/tempovote/xkey/releases/latest).
 2. Kéo **`XKey.app`** vào thư mục **Applications**.
 3. Mở **XKey** — ứng dụng sẽ hướng dẫn cấp quyền **Trợ năng (Accessibility)** tại:
    *System Settings → Privacy & Security → Accessibility → bật **XKey***.
@@ -39,7 +39,7 @@
 ## Cấu trúc dự án
 
 ```text
-mkey/
+xkey/
 ├── project.yml                      # Đặc tả XcodeGen sinh XKey.xcodeproj
 ├── .github/workflows/release.yml    # GitHub Actions tự build & phát hành khi push tag v*
 ├── scripts/
@@ -67,7 +67,7 @@ Yêu cầu: **macOS 14+**, **Xcode 16+**, và [XcodeGen](https://github.com/yona
 
 ```bash
 brew install xcodegen
-cd mkey
+cd xkey
 swift scripts/make_icon.swift Sources/Support/Assets.xcassets/AppIcon.appiconset  # (tuỳ chọn) sinh lại icon
 xcodegen generate
 xcodebuild -project XKey.xcodeproj -scheme XKey -configuration Release -derivedDataPath build build

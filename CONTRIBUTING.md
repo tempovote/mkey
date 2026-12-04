@@ -1,6 +1,6 @@
-# Đóng góp cho MKey
+# Đóng góp cho XKey
 
-Cảm ơn bạn đã quan tâm tới MKey! Mọi đóng góp đều được hoan nghênh — sửa lỗi,
+Cảm ơn bạn đã quan tâm tới XKey! Mọi đóng góp đều được hoan nghênh — sửa lỗi,
 thêm tính năng, cải thiện giao diện hay tài liệu.
 
 ## Quy trình
@@ -19,13 +19,13 @@ giới thiệu bản thân hoặc liên hệ chủ repo.
 - Cài [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
 
 ```bash
-git clone https://github.com/maclifevn/mkey.git
-cd mkey
+git clone https://github.com/tempovote/xkey.git
+cd xkey
 xcodegen generate
-open mkey.xcodeproj
+open XKey.xcodeproj
 ```
 
-> File `mkey.xcodeproj` được sinh tự động từ `project.yml`, nên **không** commit
+> File `XKey.xcodeproj` được sinh tự động từ `project.yml`, nên **không** commit
 > nó. Khi thêm/bớt file nguồn, chỉ cần chạy lại `xcodegen generate`.
 
 ## Cấu trúc mã
@@ -40,5 +40,5 @@ open mkey.xcodeproj
 
 ## Giấy phép
 
-MKey kế thừa engine từ OpenKey nên toàn bộ dự án phát hành theo **GPL v3**.
+XKey kế thừa engine từ OpenKey nên toàn bộ dự án phát hành theo **GPL v3**.
 Khi đóng góp, bạn đồng ý rằng phần đóng góp của mình cũng theo giấy phép này.
