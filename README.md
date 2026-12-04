@@ -1,68 +1,91 @@
-# mkey — Bộ gõ Tiếng Việt cho macOS 26
+# XKey — Bộ gõ Tiếng Việt hiện đại cho macOS
 
-**mkey** là bộ gõ tiếng Việt cho macOS, xây dựng lại từ engine của dự án mã nguồn mở
-[OpenKey](https://github.com/tuyenvm/OpenKey) (© Tuyen Mai, GPL v3) với giao diện
-hoàn toàn mới bằng SwiftUI, tối ưu cho macOS 26 (Tahoe trở lên, yêu cầu tối thiểu macOS 14).
+**XKey** là bộ gõ tiếng Việt dành cho macOS, xây dựng trên nền engine C++ của dự án mã nguồn mở [OpenKey](https://github.com/tuyenvm/OpenKey) (© Tuyen Mai, GPL v3) với giao diện SwiftUI hoàn toàn mới, tối ưu độ trễ thấp và tương thích tốt với các phiên bản macOS hiện đại (yêu cầu tối thiểu **macOS 14**, đã kiểm thử tới **macOS 26/27**).
 
-## Có gì mới so với OpenKey
+## Tính năng nổi bật
 
-- **Giao diện SwiftUI hiện đại** kiểu System Settings: sidebar + form nhóm,
-  hỗ trợ Dark Mode tự nhiên, thay cho storyboard/Objective-C cũ.
-- **MenuBarExtra** thuần SwiftUI với icon VI/EN vẽ runtime (template image,
-  tự đổi màu theo menu bar sáng/tối).
-- **SMAppService** cho "Khởi động cùng macOS" — bỏ hẳn helper app
-  `OpenKeyHelper` và API `SMLoginItemSetEnabled` đã deprecated.
-- **Event tap tự hồi phục**: xử lý `kCGEventTapDisabledByTimeout` /
-  `ByUserInput` — trên macOS mới, tap hay bị hệ thống tắt ngầm khiến bộ gõ
-  "chết lặng"; mkey tự bật lại.
-- **Luồng xin quyền Trợ năng mới**: banner trong cửa sổ cài đặt + tự phát hiện
-  khi được cấp quyền (không cần khởi động lại app).
-- Engine C++ gốc được giữ **nguyên vẹn 100%** — mọi tính năng gõ (Telex/VNI,
-  5 bảng mã, gõ tắt, chuyển mã, smart switch…) hoạt động như OpenKey.
+- **Bộ gõ đầy đủ & hiệu năng cao**:
+  - Hỗ trợ **Telex, VNI, Simple Telex 1 & 2**; **5 bảng mã** (Unicode dựng sẵn, TCVN3, VNI Windows, Unicode tổ hợp, Vietnamese Locale CP 1258); bổ sung hỗ trợ phụ âm `dz`.
+  - Kiểm tra chính tả, khôi phục phím sai chính tả, bỏ dấu kiểu mới/tự do, gõ nhanh Telex, chuyển mã nhanh qua clipboard và **Smart Switch** tự nhớ chế độ gõ & bảng mã theo từng ứng dụng.
+  - Tối ưu tốc độ phản hồi phím (cache PID→Bundle ID, cache chuyển đổi bố cục bàn phím, tra cứu nhị phân cho bảng mã).
+- **Tương thích sâu với Spotlight & các ứng dụng hiện đại**:
+  - Hỗ trợ thay thế văn bản nguyên tử qua **Accessibility API** cho Spotlight (kể cả Spotlight mới trên macOS 26/27 — Campo), Raycast, Alfred và danh sách ứng dụng tuỳ chọn do người dùng thêm vào.
+- **Ổn định `CGEventTap` & tự phục hồi**:
+  - Tự bật lại hoặc tạo mới event tap khi macOS ngắt do timeout, chuyển đổi phiên, sleep/wake hoặc khoá/mở khoá màn hình; đặt giới hạn timeout ngắn (50 ms) cho AX IPC để không bị treo phím.
+  - Đồng bộ nguồn bàn phím macOS theo thời gian thực qua Distributed Notification Center.
+  - Tự phát hiện **Secure Input** của macOS (ô mật khẩu, Terminal Secure Keyboard Entry, trình quản lý mật khẩu…): tự động làm mờ nhẹ biểu tượng trên thanh menu và hiển thị cảnh báo rõ ràng khi bàn phím đang bị hệ thống tạm chặn.
+- **Lịch sử Clipboard tích hợp** *(phím tắt mặc định `⌃V`)*:
+  - Lưu văn bản thuần, rich text (HTML/RTF, hỗ trợ tẩy định dạng về plain text), hình ảnh (có xem trước ảnh lớn khi rê chuột) và tập tin từ Finder.
+  - Hỗ trợ tìm kiếm không dấu, ghim mục quan trọng, dán thành tệp `.txt`/`.rtf`/`.png` khi dán vào Finder/Desktop, tuỳ chọn ghim cửa sổ trên cùng / tự động ẩn, và tự bỏ qua dữ liệu nhạy cảm từ trình quản lý mật khẩu.
+- **Gõ tắt (Macro) & đồng bộ iCloud Drive**:
+  - Quản lý bảng gõ tắt, nhập/xuất tệp và đồng bộ tuỳ chọn (opt-in) qua iCloud Drive.
+- **Tự động kiểm tra & cập nhật trong ứng dụng**:
+  - Kiểm tra định kỳ qua [GitHub Releases](https://github.com/tempovote/mkey/releases), tự tải gói `.zip`/`.dmg` kèm thanh tiến trình, xác minh **SHA-256**, tự thay thế `XKey.app` an toàn (có rollback) và tự khởi động lại.
+- **Giao diện SwiftUI hiện đại & gọn nhẹ**:
+  - Bảng điều khiển dạng System Settings, `MenuBarExtra` với icon `V`/`E` hỗ trợ chế độ đơn sắc & Dark Mode, cửa sổ chào mừng hướng dẫn cấp quyền Trợ năng và `SMAppService` cho *Khởi động cùng macOS*.
 
-## Cấu trúc
+## Cài đặt
 
-```
+### Tải bản phát hành sẵn (khuyến nghị)
+1. Tải `XKey-<version>.dmg` hoặc `XKey-<version>.zip` tại trang [Releases](https://github.com/tempovote/mkey/releases/latest).
+2. Kéo **`XKey.app`** vào thư mục **Applications**.
+3. Mở **XKey** — ứng dụng sẽ hướng dẫn cấp quyền **Trợ năng (Accessibility)** tại:
+   *System Settings → Privacy & Security → Accessibility → bật **XKey***.
+4. XKey tự phát hiện khi được cấp quyền và hoạt động ngay (không cần khởi động lại).
+5. Phím chuyển Việt/Anh mặc định: **`⌥Z`** · Mở lịch sử Clipboard: **`⌃V`** (đều tuỳ chỉnh được trong **Bảng điều khiển**).
+
+> **Lưu ý về chữ ký ad-hoc**: các bản build hiện được ký ad-hoc (`CODE_SIGN_IDENTITY: "-"`). Sau mỗi lần tự build lại hoặc cập nhật sang phiên bản mới, macOS có thể xem đó là bản thực thi mới — nếu chưa gõ được, bạn chỉ cần xoá **XKey** khỏi danh sách *Accessibility* (nút `-`) rồi bật lại. Nếu có Apple Developer ID, bạn có thể đặt `DEVELOPMENT_TEAM` trong `project.yml` để giữ quyền ổn định qua các bản cập nhật.
+
+## Cấu trúc dự án
+
+```text
 mkey/
-├── project.yml              # đặc tả XcodeGen
-├── scripts/make_icon.swift  # sinh app icon bằng CoreGraphics
+├── project.yml                      # Đặc tả XcodeGen sinh XKey.xcodeproj
+├── .github/workflows/release.yml    # GitHub Actions tự build & phát hành khi push tag v*
+├── scripts/
+│   ├── make_icon.swift              # Sinh bộ AppIcon bằng CoreGraphics
+│   └── package_release.sh           # Build Release + đóng gói .zip, .dmg, checksums.txt
 └── Sources/
-    ├── Engine/              # engine C++ nguyên gốc từ OpenKey (GPL v3)
-    ├── Platform/            # glue ObjC++: event tap, bridge engine ↔ Swift
-    │   ├── MKGlobals.h      # khai báo biến cấu hình cho Swift
-    │   ├── MKBridge.h/.mm   # facade: tap lifecycle, macro, chuyển mã
-    │   └── MKEngineHook.mm  # CGEventTap callback + key synthesis
-    ├── App/                 # SwiftUI: MenuBarExtra, Settings, AppState
-    └── Support/             # Info.plist, entitlements, bridging header, assets
+    ├── Engine/                      # Engine C++ kế thừa từ OpenKey (GPL v3)
+    ├── Platform/                    # Cầu nối ObjC++: CGEventTap, AX replacement, bridge ↔ Swift
+    │   ├── MKGlobals.h              # Khai báo biến cấu hình engine cho Swift
+    │   ├── MKBridge.h/.mm           # Lifecycle EventTap, watchdog, Secure Input, macro, chuyển mã
+    │   └── MKEngineHook.mm          # CGEventTap callback, xử lý phím & đồng bộ Input Source
+    ├── App/                         # Ứng dụng SwiftUI
+    │   ├── MkeyApp.swift            # Entry point, MenuBarExtra, watchdog & thông báo cập nhật
+    │   ├── AppState.swift           # Trạng thái cài đặt dùng chung
+    │   ├── StatusIcon.swift         # Vẽ biểu tượng V/E trên thanh menu
+    │   ├── UpdateChecker.swift      # Kiểm tra phiên bản, tải về, xác minh SHA-256 & tự cài đặt
+    │   ├── Clipboard/               # Lịch sử Clipboard, picker panel, phím tắt toàn cục
+    │   └── Views/                   # Các trang cài đặt & cửa sổ chào mừng
+    └── Support/                     # Info.plist, entitlements, bridging header, Assets.xcassets
 ```
 
-## Build
+## Build từ mã nguồn
 
-Yêu cầu: macOS 14+, Xcode 16+ (đã kiểm thử với Xcode 26.5 trên macOS 26.5), [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Yêu cầu: **macOS 14+**, **Xcode 16+**, và [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
 brew install xcodegen
 cd mkey
-swift scripts/make_icon.swift Sources/Support/Assets.xcassets/AppIcon.appiconset  # nếu muốn sinh lại icon
+swift scripts/make_icon.swift Sources/Support/Assets.xcassets/AppIcon.appiconset  # (tuỳ chọn) sinh lại icon
 xcodegen generate
-xcodebuild -project XKey.xcodeproj -scheme XKey -configuration Release -derivedDataPath build
+xcodebuild -project XKey.xcodeproj -scheme XKey -configuration Release -derivedDataPath build build
 open build/Build/Products/Release/   # chứa XKey.app
 ```
 
-## Cài đặt & cấp quyền
+## Đóng gói & phát hành phiên bản mới
 
-1. Kéo `XKey.app` vào thư mục **Applications**.
-2. Mở app — macOS sẽ hỏi quyền **Trợ năng (Accessibility)**:
-   System Settings → Privacy & Security → Accessibility → bật **XKey**.
-3. XKey tự phát hiện khi được cấp quyền và bắt đầu hoạt động (không cần mở lại).
-4. Phím chuyển Việt/Anh mặc định: **⌥Z** (đổi được trong Bảng điều khiển → Bộ gõ).
-
-> **Lưu ý về chữ ký ad-hoc**: bản tự build được ký ad-hoc, nên **mỗi lần build
-> lại** macOS coi là app mới — bạn phải xoá mkey khỏi danh sách Accessibility
-> và cấp quyền lại. Nếu có Apple Developer ID, hãy đặt `DEVELOPMENT_TEAM`
-> trong `project.yml` để tránh điều này.
+- **Đóng gói cục bộ** (tạo `dist/XKey-<version>.zip`, `dist/XKey-<version>.dmg` và `dist/checksums.txt`):
+  ```bash
+  ./scripts/package_release.sh
+  ```
+- **Phát hành tự động qua GitHub Actions**: đẩy tag theo định dạng `v*` lên GitHub, workflow `Build & Publish Release` sẽ tự đồng bộ phiên bản, build, tạo `.zip`/`.dmg`/`checksums.txt` và đăng lên GitHub Releases:
+  ```bash
+  git tag v1.5.3
+  git push origin v1.5.3
+  ```
 
 ## Giấy phép
 
-Engine và phần glue kế thừa từ OpenKey, phát hành theo **GPL v3**.
-Toàn bộ mã mkey (UI SwiftUI, bridge) cũng theo GPL v3.
+Engine và phần tích hợp hệ thống kế thừa từ [OpenKey](https://github.com/tuyenvm/OpenKey), phát hành theo giấy phép **GPL v3**. Toàn bộ mã nguồn XKey (giao diện SwiftUI, bridge, clipboard, bộ cập nhật) cũng tuân theo **GPL v3**.
